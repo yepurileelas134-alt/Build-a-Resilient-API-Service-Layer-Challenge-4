@@ -4,17 +4,8 @@
 
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-
-// ❌ BAD: API URL hardcoded at the top — what if it changes?
-const BASE_URL = 'https://fakestoreapi.com'
-
-const enrich = (p) => ({
-  ...p,
-  type: ['API', 'Template', 'CLI Tool', 'SDK', 'Plugin'][p.id % 5],
-  pricing: p.id % 3 === 0 ? 'free' : 'paid',
-  stars: (3.5 + (p.id % 15) / 10).toFixed(1),
-  downloads: Math.floor(p.id * 847 + 1200),
-})
+import { productService } from '../services/productService'
+import { cartService } from '../services/cartService'
 
 export default function ProductsPage() {
   const [products, setProducts] = useState([])
@@ -26,60 +17,35 @@ export default function ProductsPage() {
   const [categories, setCategories] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('all')
 
-  // ❌ BAD: Raw fetch with no interceptors, no token injection, inconsistent error handling
   useEffect(() => {
-    setLoading(true)
-    fetch('https://fakestoreapi.com/products') // hardcoded again!
-      .then(res => {
-        if (!res.ok) throw new Error('Failed to load products')
-        return res.json()
-      })
-      .then(data => {
-        setProducts(data.map(enrich))
+    const loadInitialData = async () => {
+      setLoading(true)
+      try {
+        const [productsData, categoriesData] = await Promise.all([
+          productService.getAllProducts(),
+          productService.getCategories(),
+        ])
+        setProducts(productsData)
+        setCategories(['all', ...categoriesData])
+      } catch (err) {
+        setError(err.message)
+      } finally {
         setLoading(false)
-      })
-      .catch(err => {
-        setError(err.message) // no global error handler — each component reinvents the wheel
-        setLoading(false)
-      })
+      }
+    }
+    loadInitialData()
   }, [])
 
-  // ❌ BAD: Second separate fetch — duplicated pattern, no code sharing
-  useEffect(() => {
-    fetch('https://fakestoreapi.com/products/categories') // another hardcoded URL
-      .then(res => res.json()) // not even checking res.ok!
-      .then(data => setCategories(['all', ...data]))
-      .catch(err => console.error('Failed to load categories:', err)) // silently failing!
-  }, [])
-
-  // ❌ BAD: Token grabbed manually every time, copy-pasted pattern
-  const handleAddToCart = (product) => {
-    const token = localStorage.getItem('auth_token')
-
-    fetch('https://fakestoreapi.com/carts', { // URL #3 hardcoded
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`, // repeated in every component
-      },
-      body: JSON.stringify({
-        userId: 1,
-        date: new Date().toISOString(),
-        products: [{ productId: product.id, quantity: 1 }],
-      }),
-    })
-      .then(res => res.json())
-      .then(() => {
-        setCart(prev => [...prev, product.id])
-        setCartMsg(`Added "${product.title.slice(0, 25)}..."`)
-        setTimeout(() => setCartMsg(''), 3000)
-      })
-      .catch(err => {
-        // ❌ No global 401 handling — user just sees a broken UI
-        console.error('Cart error:', err)
-        setCartMsg('Failed to add to cart')
-        setTimeout(() => setCartMsg(''), 3000)
-      })
+  const handleAddToCart = async (product) => {
+    try {
+      await cartService.addToCart(product.id)
+      setCart(prev => [...prev, product.id])
+      setCartMsg(`Added "${product.title.slice(0, 25)}..."`)
+      setTimeout(() => setCartMsg(''), 3000)
+    } catch (err) {
+      setCartMsg('Failed to add to cart')
+      setTimeout(() => setCartMsg(''), 3000)
+    }
   }
 
   const filtered = products
